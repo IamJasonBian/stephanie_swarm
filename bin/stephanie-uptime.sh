@@ -6,7 +6,9 @@
 
 set -u
 
-ALERT_CHAT_ID="5921617034"
+# ALERT_CHAT_ID comes from ~/.config/stephanie-uptime.conf (chmod 600) —
+# not from git. Unset = alerts are logged only, nothing is sent.
+ALERT_CHAT_ID=""
 LOG="$HOME/Library/Logs/stephanie-uptime.log"
 STATE_DIR="$HOME/Library/Application Support/stephanie-uptime"
 HC_CONF="$HOME/.config/stephanie-uptime.conf"     # may set HEALTHCHECKS_URL=...
@@ -79,6 +81,10 @@ ALL_TOKENS=()
 
 send_alert() {
   local text="$1"
+  if [[ -z "${ALERT_CHAT_ID:-}" ]]; then
+    log "ALERT-SKIPPED (no ALERT_CHAT_ID in ~/.config/stephanie-uptime.conf): $text"
+    return 0
+  fi
   for tok in "${ALL_TOKENS[@]}"; do
     if /usr/bin/curl -fsS --max-time 10 \
         --data-urlencode "chat_id=${ALERT_CHAT_ID}" \

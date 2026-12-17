@@ -21,7 +21,21 @@ interface Env {
   DB: D1Database;
   DISPATCH_URL: string;
   ASSETS: Fetcher;
+  // Secrets (wrangler secret put …), never vars:
+  // SWARM_KEY — presented to dispatch as x-swarm-key when dispatch requires it.
+  // CHAT_ACCESS_TOKEN — when set, every /api/* call needs
+  // `Authorization: Bearer <token>` (the UI prompts once and stores it in
+  // localStorage). Unset = open, for local dev only.
+  SWARM_KEY?: string;
+  CHAT_ACCESS_TOKEN?: string;
 }
+
+const swarmHeaders = (env: Env, extra: Record<string, string> = {}): Record<string, string> =>
+  env.SWARM_KEY ? { ...extra, "x-swarm-key": env.SWARM_KEY } : extra;
+
+const authorized = (request: Request, env: Env): boolean =>
+  !env.CHAT_ACCESS_TOKEN ||
+  request.headers.get("Authorization") === `Bearer ${env.CHAT_ACCESS_TOKEN}`;
 
 interface StoredMessage {
   role: "user" | "assistant";
@@ -103,9 +117,14 @@ export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
 
+    if (url.pathname.startsWith("/api/") && !authorized(request, env)) {
+      return json({ error: "unauthorized — set the chat access token" }, 401);
+    }
+
     if (url.pathname === "/api/health") {
       try {
         const res = await fetch(`${env.DISPATCH_URL}/health`, {
+          headers: swarmHeaders(env),
           signal: AbortSignal.timeout(5_000),
         });
         return json(await res.json());
@@ -143,6 +162,7 @@ export default {
       const status: Record<string, boolean> = Object.fromEntries(MODELS.map((m) => [m, false]));
       try {
         const res = await fetch(`${env.DISPATCH_URL}/health`, {
+          headers: swarmHeaders(env),
           signal: AbortSignal.timeout(5_000),
         });
         const health = (await res.json()) as {
@@ -180,7 +200,7 @@ export default {
         try {
           dispatchRes = await fetch(`${env.DISPATCH_URL}/jobs?wait=true`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: swarmHeaders(env, { "Content-Type": "application/json" }),
             body: JSON.stringify({
               type: "chat",
               payload: {
@@ -240,7 +260,7 @@ export default {
       try {
         dispatchRes = await fetch(`${env.DISPATCH_URL}/jobs?wait=true`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: swarmHeaders(env, { "Content-Type": "application/json" }),
           body: JSON.stringify({
             type: "chat",
             payload: {

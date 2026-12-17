@@ -32,6 +32,16 @@ const COMPUTE_URLS = (process.env.COMPUTE_URLS ?? process.env.COMPUTE_URL ?? "ht
   .map((u) => u.trim().replace(/\/$/, ""))
   .filter(Boolean);
 const SWARM_KEY = process.env.SWARM_KEY ?? "";
+// When SWARM_KEY is set, job submission is authenticated: callers send
+// `x-swarm-key: <key>` (the same shared secret nodes use to register, and
+// the chat-web Worker sends from its SWARM_KEY secret). Unset = open, for
+// local dev only — the startup log warns loudly in that case.
+function swarmKeyOk(provided: string | undefined): boolean {
+  if (!provided || provided.length !== SWARM_KEY.length) return false;
+  let diff = 0;
+  for (let i = 0; i < SWARM_KEY.length; i++) diff |= provided.charCodeAt(i) ^ SWARM_KEY.charCodeAt(i);
+  return diff === 0;
+}
 const REGISTER_TTL_MS = 150_000;
 const WAIT_TIMEOUT_S = Number(process.env.WAIT_TIMEOUT_S ?? 60);
 
@@ -78,7 +88,10 @@ setExecutor(async (job: Job, backend: Backend) => {
     try {
       res = await fetch(`${node}${path}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(SWARM_KEY ? { "x-swarm-key": SWARM_KEY } : {}),
+        },
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(310_000),
       });
@@ -105,6 +118,22 @@ setExecutor(async (job: Job, backend: Backend) => {
 
 const app = new Hono();
 app.use("*", cors());
+
+// Job endpoints are the spend surface (API keys on compute nodes): when
+// SWARM_KEY is configured, require it. /health and /nodes/register stay as
+// they are (register checks the key itself and is disabled without one).
+app.use("/jobs", async (c, next) => {
+  if (SWARM_KEY && !swarmKeyOk(c.req.header("x-swarm-key"))) {
+    return c.json({ error: "unauthorized — send x-swarm-key" }, 401);
+  }
+  await next();
+});
+app.use("/jobs/*", async (c, next) => {
+  if (SWARM_KEY && !swarmKeyOk(c.req.header("x-swarm-key"))) {
+    return c.json({ error: "unauthorized — send x-swarm-key" }, 401);
+  }
+  await next();
+});
 
 app.get("/health", async (c) => {
   const nodes = await Promise.all(
@@ -136,7 +165,7 @@ app.post("/nodes/register", async (c) => {
   if (!SWARM_KEY) {
     return c.json({ error: "registration disabled — set SWARM_KEY on the hub" }, 403);
   }
-  if (c.req.header("x-swarm-key") !== SWARM_KEY) {
+  if (!swarmKeyOk(c.req.header("x-swarm-key"))) {
     return c.json({ error: "bad swarm key" }, 403);
   }
   const body = (await c.req.json().catch(() => null)) as { url?: string } | null;
@@ -206,4 +235,9 @@ app.get("/jobs/:id", (c) => {
 
 serve({ fetch: app.fetch, port: PORT }, (info) => {
   console.log(`dispatch service listening on :${info.port} → compute pool: ${COMPUTE_URLS.join(", ")}`);
+  if (!SWARM_KEY) {
+    console.warn(
+      "WARNING: SWARM_KEY is not set — /jobs is unauthenticated (anyone who can reach this port can spend your API keys). Set SWARM_KEY in services/.env for anything beyond local dev."
+    );
+  }
 });

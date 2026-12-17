@@ -14,7 +14,7 @@ bot_row() {
   local env="$dir/.env"
   local db="$dir/data/bot.db"
 
-  local pid uptime token bot_id username claude_dir
+  local pid uptime token username claude_dir
   pid=$(/usr/sbin/lsof -t -- "$db" 2>/dev/null | head -1)
   if [[ -n "$pid" ]]; then
     uptime=$(/bin/ps -o etime= -p "$pid" 2>/dev/null | tr -d ' ')
@@ -24,13 +24,14 @@ bot_row() {
   fi
   token=$(/usr/bin/grep -E '^TELEGRAM_BOT_TOKEN=' "$env" 2>/dev/null | head -1 | cut -d= -f2-)
   claude_dir=$(/usr/bin/grep -E '^CLAUDE_CONFIG_DIR=' "$env" 2>/dev/null | head -1 | cut -d= -f2-)
-  bot_id="${token%%:*}"
+  # NOTE: the bot id (token prefix) is deliberately NOT printed — this
+  # mapping goes to a gist; usernames are enough to identify a bot.
   username=$(/usr/bin/curl -fsS --max-time 5 \
                "https://api.telegram.org/bot${token}/getMe" 2>/dev/null \
                | "$JQ_BIN" -r '.result.username // "unknown"')
 
-  printf '| @%-20s | %-10s | %s | %s | %s | %s |\n' \
-    "$username" "$bot_id" "$dir" "${claude_dir:-—}" "$pid" "$uptime"
+  printf '| @%-20s | %s | %s | %s | %s |\n' \
+    "$username" "$dir" "${claude_dir:-—}" "$pid" "$uptime"
 }
 
 now=$(/bin/date "+%Y-%m-%d %H:%M:%S %Z")
@@ -38,8 +39,8 @@ out=$(mktemp)
 {
   printf '# Stephanie bot topology — generated %s\n\n' "$now"
   printf 'Auto-discovered from `%s`. Re-run `~/bin/stephanie-mapping-push.sh` to refresh.\n\n' "$WORKDIR_GLOB"
-  printf '| Telegram bot | Bot ID | Working dir | CLAUDE_CONFIG_DIR | PID | Process uptime |\n'
-  printf '|---|---|---|---|---|---|\n'
+  printf '| Telegram bot | Working dir | CLAUDE_CONFIG_DIR | PID | Process uptime |\n'
+  printf '|---|---|---|---|---|\n'
   for dir in $WORKDIR_GLOB; do
     [[ -d "$dir" && -f "$dir/.env" ]] || continue
     bot_row "$dir"
@@ -47,7 +48,7 @@ out=$(mktemp)
   printf '\n## Notes\n\n'
   printf -- '- Each bot uses `CLAUDE_CONFIG_DIR` for isolated Claude auth. Some bots may share a CLAUDE_CONFIG_DIR (and thus share the same Claude account / rate limit).\n'
   printf -- '- Alerts use the `@username` resolved live via Telegram `getMe`. The script no longer hardcodes labels or tokens.\n'
-  printf -- '- User chat ID for failure alerts: `5921617034`.\n'
+  printf -- '- Failure alerts go to the owner chat configured in `~/.config/stephanie-uptime.conf` (ALERT_CHAT_ID).\n'
   printf '\n## Downtime management\n\n'
   printf -- '- **Local monitor (every 60s):** `~/bin/stephanie-uptime.sh` auto-discovers all `claude-code-telegram*/` working dirs, checks `lsof` on `bot.db` + Telegram `getMe`. Either fails → Telegram alert. Edge-triggered.\n'
   printf -- '- **Gist mirror (every 10min):** `~/bin/stephanie-uptime-gist-push.sh` PATCHes the rolling log into this gist.\n'

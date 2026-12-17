@@ -47,6 +47,8 @@ def main() -> None:
         ts = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%dT%H:%M:%S%z")
         with log_path.open("a") as fh:
             fh.write(f"{ts} STARTED {workdir.name}\n")
+        if not os.environ.get("ALLOWED_USERS", "").strip():
+            fh.write(f"{ts} WARNING {workdir.name}: ALLOWED_USERS is empty — anyone who finds this bot can use it\n")
     except Exception:
         pass
 

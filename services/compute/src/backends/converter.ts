@@ -5,9 +5,9 @@
 // without touching this file.
 
 import { execFile } from "node:child_process";
-import { mkdtemp, writeFile, rm, access } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, dirname, basename } from "node:path";
+import { mkdtemp, writeFile, rm, access, realpath } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join, dirname, basename, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BackendUnavailable } from "./ollama.ts";
 
@@ -23,6 +23,59 @@ export interface DocumentInput {
   // ...or inline base64 content with a filename (extension drives format detection).
   filename?: string;
   data?: string;
+}
+
+// Local-path sources are confined to allowlisted roots so a caller can't
+// turn /v1/convert into "read any file on this machine as markdown".
+// Roots: CONVERTER_ALLOWED_ROOTS (colon-separated) else [tmpdir,
+// ~/Documents]. URL sources (http/https) are passed through for docling to
+// fetch. Sensitive segments (.ssh, .aws, …) and .env* files are refused
+// even inside a root.
+const DENY_SEGMENTS = new Set([".ssh", ".aws", ".gnupg", ".azure", ".kube"]);
+
+function allowedRoots(): string[] {
+  const custom = process.env.CONVERTER_ALLOWED_ROOTS;
+  if (custom?.trim()) return custom.split(":").filter(Boolean).map((p) => resolve(p));
+  // "/tmp" alongside tmpdir(): on macOS node tmpdir() is the per-user
+  // $TMPDIR while /tmp is its own symlink (→ /private/tmp) — roots are
+  // realpath'd below, so listing both keeps /tmp/... sources working.
+  return [tmpdir(), "/tmp", join(homedir(), "Documents")];
+}
+
+async function checkedLocalPath(source: string): Promise<string> {
+  const lexical = resolve(source);
+  let real = lexical;
+  try {
+    real = await realpath(lexical);
+  } catch {
+    // Nonexistent (or dangling) path: canonicalize the parent dir so e.g.
+    // /tmp/x.pdf compares correctly against a realpath'd /private/tmp root;
+    // docling will error on the missing file itself.
+    try {
+      real = join(await realpath(dirname(lexical)), basename(lexical));
+    } catch {
+      // Parent missing too — confine on the lexical path as-is.
+    }
+  }
+  const roots: string[] = [];
+  for (const root of allowedRoots()) {
+    try {
+      roots.push(await realpath(root));
+    } catch {
+      roots.push(root);
+    }
+  }
+  if (!roots.some((root) => real === root || real.startsWith(root + sep))) {
+    throw new Error(
+      `local document source is outside the allowed roots (${roots.join(", ")}); ` +
+        `set CONVERTER_ALLOWED_ROOTS to allow it, or send the file as base64 filename+data`
+    );
+  }
+  const segments = real.split(sep);
+  if (segments.some((s) => DENY_SEGMENTS.has(s)) || basename(real).startsWith(".env")) {
+    throw new Error("refusing to convert a sensitive path");
+  }
+  return real;
 }
 
 export async function converterReady(): Promise<boolean> {
@@ -52,12 +105,21 @@ function runWorker(source: string): Promise<string> {
 }
 
 export async function convertDocument(doc: DocumentInput): Promise<{ name: string; markdown: string }> {
+  // Confine local paths BEFORE the readiness check so a refused path gets a
+  // clear 400 even on a node without the docling venv.
+  let resolvedSource: string | undefined;
+  if (doc.source) {
+    resolvedSource = /^https?:\/\//i.test(doc.source)
+      ? doc.source
+      : await checkedLocalPath(doc.source);
+  }
+
   if (!(await converterReady())) {
     throw new BackendUnavailable("converter", "docling venv missing — run services/converter setup (uv venv + uv pip install docling)");
   }
 
-  if (doc.source) {
-    return { name: doc.source, markdown: await runWorker(doc.source) };
+  if (resolvedSource) {
+    return { name: doc.source!, markdown: await runWorker(resolvedSource) };
   }
 
   if (doc.filename && doc.data) {
