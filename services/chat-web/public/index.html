@@ -428,8 +428,29 @@ const $ = s => document.querySelector(s);
 const out = $('#out'), outBody = $('#outBody'), outTitle = $('#outTitle');
 let controller = null;
 
+// ---- authenticated API fetch ---------------------------------------------
+// When the Worker has CHAT_ACCESS_TOKEN set, /api/* needs a Bearer token:
+// prompt once, keep it in localStorage, retry.
+async function apiFetch(path, opts = {}) {
+  const withAuth = () => {
+    const headers = { ...(opts.headers || {}) };
+    const t = localStorage.getItem('swarmChatToken');
+    if (t) headers.Authorization = 'Bearer ' + t;
+    return headers;
+  };
+  let resp = await fetch(path, { ...opts, headers: withAuth() });
+  if (resp.status === 401) {
+    const t = prompt('Chat access token:');
+    if (t) {
+      localStorage.setItem('swarmChatToken', t.trim());
+      resp = await fetch(path, { ...opts, headers: withAuth() });
+    }
+  }
+  return resp;
+}
+
 // ---- model list ----------------------------------------------------------
-fetch('/api/models').then(r=>r.json()).then(d=>{
+apiFetch('/api/models').then(r=>r.json()).then(d=>{
   const sel = $('#model'); sel.innerHTML='';
   const status = d.status || {};
   (d.models||[]).forEach(m=>{
@@ -508,7 +529,7 @@ function build(panel){
 // Streams an OpenAI-style completion, calling onDelta(text) for each chunk.
 // Returns the full concatenated text. Throws on error / abort.
 async function streamCompletion(messages, onDelta, signal){
-  const resp = await fetch('/api/chat',{
+  const resp = await apiFetch('/api/chat',{
     method:'POST', headers:{'Content-Type':'application/json'}, signal,
     body: JSON.stringify({
       model: $('#model').value,

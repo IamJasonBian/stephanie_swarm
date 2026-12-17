@@ -27,10 +27,14 @@
   ],
   "vars": {
     // Where the swarm's dispatch service is reachable FROM CLOUDFLARE.
-    // Currently the quick tunnel (ephemeral — changes if cloudflared
-    // restarts; swap for a named-tunnel hostname for a stable setup).
+    // Set at deploy time (named-tunnel hostname), NOT committed here —
+    // a committed tunnel URL is a public unauthenticated front door to
+    // dispatch. E.g.:
+    //   wrangler deploy --var DISPATCH_URL:https://your-named-tunnel.example.com
     // For pure local dev, use "http://localhost:8877".
-    "DISPATCH_URL": "https://higher-them-earlier-staffing.trycloudflare.com"
+    // Secrets (wrangler secret put): SWARM_KEY (sent to dispatch as
+    // x-swarm-key), CHAT_ACCESS_TOKEN (required Bearer on /api/* when set).
+    "DISPATCH_URL": ""
   },
   "observability": {
     "enabled": true

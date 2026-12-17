@@ -124,7 +124,7 @@ To inspect: `tail -f ~/.claude-stephanie2/PENGUIN_P99_EVENTS.log`. To raise/lowe
 
 - Repo (source of truth for ops scripts): https://github.com/stephanieisapenguin/stephanie_swarm
 - Gist (rolling logs + topology): https://gist.github.com/stephanieisapenguin/6944ac3b7c93b7d25cba18f27f33b73b
-- Healthchecks: https://healthchecks.io/checks/cac90552-e328-4ed2-b9a3-e6afb470bec4/details/
+- Healthchecks: https://healthchecks.io/checks/<your-check-uuid>/details/
 - Recovery handbook: `~/stephanie_swarm/RECOVERY.md`
 - Audit routine (2026-05-14 fired; check routine page for next): https://claude.ai/code/routines/trig_01DNqfMXkFtWm9yNq6mBBvF3
-- User chat ID for alerts: `5921617034`
+- User chat ID for alerts: configured in `~/.config/stephanie-uptime.conf` (`ALERT_CHAT_ID`), not in git

@@ -57,9 +57,14 @@ if [ ! -f "$SERVICES_DIR/.env" ]; then
 
 # node discovery (worker nodes): where the hub's dispatch lives + the shared
 # key from the hub's services/.env. Compute self-registers and heartbeats;
-# no COMPUTE_URLS editing needed.
+# no COMPUTE_URLS editing needed. SWARM_KEY also authenticates /jobs on the
+# hub and /v1/* on compute nodes — set the same value everywhere.
 #DISPATCH_URL=http://<hub-tailscale-ip>:8877
 #SWARM_KEY=
+
+# document conversion: local-path sources must live under these roots
+# (default: system tmpdir + ~/Documents). Colon-separated.
+#CONVERTER_ALLOWED_ROOTS=/tmp:/Users/<you>/Documents
 
 # hub only — SWARM_KEY enables /nodes/register; static pool entries optional:
 #COMPUTE_URLS=http://localhost:8878

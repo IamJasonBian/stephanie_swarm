@@ -18,7 +18,7 @@ tail -8 ~/Library/Logs/stephanie-uptime.log
 # expect: 6 OK lines per minute, no DOWN/STILL-DOWN/HEARTBEAT-FAIL
 ```
 
-Healthchecks dashboard should be green: https://healthchecks.io/checks/cac90552-e328-4ed2-b9a3-e6afb470bec4/details/
+Healthchecks dashboard should be green: https://healthchecks.io/checks/<your-check-uuid>/details/
 
 ---
 
@@ -128,7 +128,7 @@ Healthchecks.io is unreachable from the Mac (rare) OR the URL is wrong:
 
 ```bash
 cat ~/.config/stephanie-uptime.conf
-curl -fsS https://hc-ping.com/cac90552-e328-4ed2-b9a3-e6afb470bec4
+curl -fsS https://hc-ping.com/<your-check-uuid>
 # should print "OK"
 ```
 
@@ -209,5 +209,5 @@ launchctl list | grep stephanie    # 8 lines
 
 - Repo: https://github.com/stephanieisapenguin/stephanie_swarm
 - Gist (logs + mapping): https://gist.github.com/stephanieisapenguin/6944ac3b7c93b7d25cba18f27f33b73b
-- Healthchecks dashboard: https://healthchecks.io/checks/cac90552-e328-4ed2-b9a3-e6afb470bec4/details/
+- Healthchecks dashboard: https://healthchecks.io/checks/<your-check-uuid>/details/
 - Audit routine (next: 2026-05-14 09:00 ET): https://claude.ai/code/routines/trig_01DNqfMXkFtWm9yNq6mBBvF3

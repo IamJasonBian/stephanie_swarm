@@ -16,6 +16,18 @@ import { convertDocument, converterReady, type DocumentInput } from "./backends/
 import { runPython, Judge0Unavailable, type Judge0SubmitOptions } from "./judge0Client.ts";
 
 const PORT = Number(process.env.PORT ?? 8878);
+// Shared secret with the hub (services/.env). When set, /v1/* requires it
+// as `x-swarm-key` (dispatch sends it; so does the frontend proxy). Unset =
+// open for local dev — startup warns. /health stays open: the hub probes it
+// to verify a node before admitting it to the pool.
+const SWARM_KEY = process.env.SWARM_KEY ?? "";
+function swarmKeyOk(provided: string | undefined): boolean {
+  if (!SWARM_KEY) return true;
+  if (!provided || provided.length !== SWARM_KEY.length) return false;
+  let diff = 0;
+  for (let i = 0; i < SWARM_KEY.length; i++) diff |= provided.charCodeAt(i) ^ SWARM_KEY.charCodeAt(i);
+  return diff === 0;
+}
 const MODELS = ["hermes", "claude", "kimi"] as const;
 type ModelAlias = (typeof MODELS)[number];
 
@@ -36,6 +48,12 @@ if (BASE_PROMPT_FILE) {
 
 const app = new Hono();
 app.use("*", cors());
+app.use("/v1/*", async (c, next) => {
+  if (!swarmKeyOk(c.req.header("x-swarm-key"))) {
+    return c.json({ error: "unauthorized — send x-swarm-key" }, 401);
+  }
+  await next();
+});
 
 app.get("/health", async (c) => {
   const [hermes, converter, claude] = await Promise.all([
@@ -154,6 +172,11 @@ app.post("/v1/execute", async (c) => {
 
 serve({ fetch: app.fetch, port: PORT }, (info) => {
   console.log(`compute service listening on :${info.port}`);
+  if (!SWARM_KEY) {
+    console.warn(
+      "WARNING: SWARM_KEY is not set — /v1/* is unauthenticated. Set the shared SWARM_KEY in services/.env (the hub sends it on every job)."
+    );
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -163,7 +186,6 @@ serve({ fetch: app.fetch, port: PORT }, (info) => {
 // hub expires us ~150s after the last one, so a dead laptop leaves the pool
 // on its own.
 const HUB_URL = (process.env.DISPATCH_URL ?? "").trim().replace(/\/$/, "");
-const SWARM_KEY = process.env.SWARM_KEY ?? "";
 
 function detectAdvertiseUrl(): string {
   if (process.env.ADVERTISE_URL) return process.env.ADVERTISE_URL.replace(/\/$/, "");

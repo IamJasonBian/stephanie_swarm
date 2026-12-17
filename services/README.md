@@ -27,6 +27,32 @@ and capacity metrics (tok/s, ttft, latency, CPU / RAM / swap / battery /
 resident models) at `GET /v1/metrics`. It runs next to dispatch/compute and
 talks to the same Ollama.
 
+## Auth (SWARM_KEY)
+
+One shared secret protects the job surface. Set `SWARM_KEY=<random hex>` in
+`services/.env` on the hub **and** every compute node (same value):
+
+- **dispatch** requires `x-swarm-key: <key>` on `POST /jobs` and
+  `GET /jobs/:id` when set, and sends it onward to compute nodes.
+  (`POST /nodes/register` already required it; `/health` stays open for
+  probes.)
+- **compute** requires it on all `/v1/*` when set (dispatch and the
+  frontend proxy send it; direct OpenAI-client callers must too).
+- **chat-web Worker** sends it from its `SWARM_KEY` *secret*
+  (`wrangler secret put SWARM_KEY`) — and when its `CHAT_ACCESS_TOKEN`
+  secret is set, every `/api/*` call additionally needs
+  `Authorization: Bearer <token>` (the UI prompts once and stores it).
+
+Unset anywhere = open (local dev only); dispatch/compute log a loud warning
+at startup. The key is a single shared secret — treat `services/.env`
+(chmod 600) as the credential it is.
+
+Document conversion is confined: local-path `source`s must live under
+`CONVERTER_ALLOWED_ROOTS` (colon-separated; default tmpdir +
+`~/Documents`), sensitive paths (`.ssh`, `.aws`, `.env*`, …) are refused,
+and URL sources must be http(s). Send other files as base64
+`filename`+`data`.
+
 ## Run
 
 Node 25 runs the TypeScript directly — no build step.
@@ -145,6 +171,8 @@ Body matches `Judge0SubmitOptions`: `{ "sourceCode": "print(1)", "stdin": "",
 | `OPENROUTER_API_KEY` | — | required for the kimi option (free key at openrouter.ai) |
 | `KIMI_MODEL` | `moonshotai/kimi-k2.6:free` | `moonshotai/kimi-k2.6` for paid tier |
 | `KIMI_URL` | `https://openrouter.ai/api/v1` | point at platform.moonshot.ai instead if preferred (then set `KIMI_API_KEY`) |
+| `SWARM_KEY` | — | when set, `/v1/*` requires `x-swarm-key` (shared with the hub) |
+| `CONVERTER_ALLOWED_ROOTS` | tmpdir + `~/Documents` | colon-separated roots local-path convert sources must live under |
 | `JUDGE0_URL` | — | unset ⇒ `/v1/execute` returns 503 |
 | `JUDGE0_AUTH_TOKEN` | — | optional X-Auth-Token |
 | `CONVERTER_DIR` | `services/converter` | dir holding `convert.py` + `.venv` |
@@ -191,6 +219,7 @@ curl -s localhost:8877/jobs/<jobId>
 | Var | Default |
 |---|---|
 | `PORT` | `8877` |
+| `SWARM_KEY` | — | when set, `/jobs` requires `x-swarm-key` and dispatch presents it to compute nodes; also enables `/nodes/register` |
 | `COMPUTE_URLS` | `http://localhost:8878` | comma-separated compute pool (`COMPUTE_URL` also accepted) |
 | `HERMES_CONCURRENCY` | `1` | per node — auto-multiplied by pool size |
 | `CLAUDE_CONCURRENCY` | `4` |

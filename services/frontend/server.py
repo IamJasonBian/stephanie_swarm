@@ -28,6 +28,15 @@ HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8879"))
 COMPUTE_URL = os.environ.get("COMPUTE_URL", "http://localhost:8878").rstrip("/")
 DEFAULT_MODEL = os.environ.get("LLM_MODEL", "hermes")
+# Shared swarm secret: when the compute node requires SWARM_KEY, present it.
+SWARM_KEY = os.environ.get("SWARM_KEY", "").strip()
+
+
+def _compute_headers(extra=None):
+    headers = dict(extra or {})
+    if SWARM_KEY:
+        headers["x-swarm-key"] = SWARM_KEY
+    return headers
 
 HERE = Path(__file__).resolve().parent
 INDEX = HERE / "index.html"
@@ -87,7 +96,8 @@ class Handler(BaseHTTPRequestHandler):
         # per-model `online` flags — pass those through so the UI can grey out
         # offline models.
         try:
-            with urllib.request.urlopen(COMPUTE_URL + "/v1/models", timeout=5) as r:
+            req = urllib.request.Request(COMPUTE_URL + "/v1/models", headers=_compute_headers())
+            with urllib.request.urlopen(req, timeout=5) as r:
                 data = json.loads(r.read())
             entries = [m for m in data.get("data", []) if m.get("id")]
             names = [m["id"] for m in entries]
@@ -117,7 +127,7 @@ class Handler(BaseHTTPRequestHandler):
         req = urllib.request.Request(
             COMPUTE_URL + "/v1/chat/completions",
             data=upstream_body,
-            headers={"Content-Type": "application/json"},
+            headers=_compute_headers({"Content-Type": "application/json"}),
             method="POST",
         )
 

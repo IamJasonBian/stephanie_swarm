@@ -12,6 +12,9 @@ mkdir -p "$LA"
 
 for d in $WORKDIR_GLOB; do
   [[ -d "$d" && -f "$d/.env" ]] || continue
+  if ! grep -qE '^ALLOWED_USERS=.+' "$d/.env"; then
+    echo "WARNING: $d has no ALLOWED_USERS set — anyone who finds this bot can drive a full Claude session as you. Set ALLOWED_USERS=<your telegram user id> in its .env." >&2
+  fi
   name=$(basename "$d")
   label="com.jasonzb.stephanie-bot.${name}"
   plist="$LA/${label}.plist"
