@@ -40,6 +40,11 @@ CLAUDE_CONFIG_DIR=/Users/$USER/.claude-<account-slot> claude  # then /login
 
 ## MCP servers
 
+Recipient edits are restricted: `add_recipient` and `remove_recipient` work only from a bot whose `.env` has a
+non-empty `ALLOWED_USERS` and whose workdir name is listed in `RECIPIENT_ADMIN_BOTS` (comma-separated). Every
+change is appended to `~/.config/stephanie-weekly-checkin/recipients.log`. With neither set, edit
+`recipients.txt` on the host. The weekly check-in sends to every line in that file and never prunes it.
+
 ```bash
 mkdir -p ~/.config/stephanie-network ~/mcp-servers/stephanie-network
 cp ~/stephanie_swarm/config/mcp.json ~/.config/stephanie-network/mcp.json

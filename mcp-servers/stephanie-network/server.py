@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
@@ -20,6 +21,45 @@ mcp = FastMCP("stephanie-network")
 
 BIN = Path("/Users/jasonzb/bin")
 RECIPIENTS_FILE = Path.home() / ".config/stephanie-weekly-checkin/recipients.txt"
+RECIPIENTS_LOG = RECIPIENTS_FILE.with_name("recipients.log")
+
+
+def _env_value(name: str) -> str:
+    """A setting of the calling bot: its process environment first, then the .env in its workdir (our CWD)."""
+    value = os.environ.get(name, "").strip()
+    if value:
+        return value
+    try:
+        lines = Path(".env").read_text().splitlines()
+    except OSError:
+        return ""
+    for line in lines:
+        key, sep, rest = line.strip().partition("=")
+        if sep and key.strip() == name:
+            return rest.strip().strip("\"'")
+    return ""
+
+
+def _edit_refusal() -> str:
+    """Why this bot's sessions may not change the recipients list; empty when they may.
+
+    The list decides who receives every bot's output, so only a bot that restricts who can talk to it
+    (ALLOWED_USERS set) and is named in RECIPIENT_ADMIN_BOTS (comma-separated workdir names) may edit it.
+    """
+    bot = Path.cwd().name
+    if not _env_value("ALLOWED_USERS"):
+        return f"recipient changes are refused: {bot} has no ALLOWED_USERS, so anyone can talk to it"
+    admins = {name.strip() for name in _env_value("RECIPIENT_ADMIN_BOTS").split(",") if name.strip()}
+    if bot not in admins:
+        return f"recipient changes are refused: {bot} is not in RECIPIENT_ADMIN_BOTS; edit {RECIPIENTS_FILE} on the host"
+    return ""
+
+
+def _record(action: str, chat_id: str) -> None:
+    """Append one line per change, so an unexpected recipient can be traced to the bot that added it."""
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with RECIPIENTS_LOG.open("a") as f:
+        f.write(f"{stamp} {action} {chat_id} by {Path.cwd().name}\n")
 
 
 def _run(cmd: list[str], timeout: int = 600) -> str:
@@ -121,6 +161,9 @@ def add_recipient(chat_id: str) -> str:
         chat_id: Numeric Telegram chat ID (positive for user/private chats,
                  negative for groups/channels).
     """
+    refusal = _edit_refusal()
+    if refusal:
+        return refusal
     chat_id = chat_id.strip()
     if not chat_id.lstrip("-").isdigit():
         return f"invalid chat_id: {chat_id!r} (must be numeric)"
@@ -133,6 +176,7 @@ def add_recipient(chat_id: str) -> str:
                 return f"{chat_id} already in recipients"
     with RECIPIENTS_FILE.open("a") as f:
         f.write(chat_id + "\n")
+    _record("add", chat_id)
     return f"added {chat_id}"
 
 
@@ -143,6 +187,9 @@ def remove_recipient(chat_id: str) -> str:
     Args:
         chat_id: Numeric Telegram chat ID.
     """
+    refusal = _edit_refusal()
+    if refusal:
+        return refusal
     chat_id = chat_id.strip()
     if not RECIPIENTS_FILE.exists():
         return "(no recipients file)"
@@ -156,6 +203,7 @@ def remove_recipient(chat_id: str) -> str:
     if not removed:
         return f"{chat_id} not in recipients"
     RECIPIENTS_FILE.write_text("\n".join(kept) + "\n")
+    _record("remove", chat_id)
     return f"removed {chat_id}"
 
 
